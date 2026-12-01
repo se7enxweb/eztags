@@ -6,8 +6,8 @@ div.contentstructure
     padding-top: 0.5em;
 }
 
-div.contentstructure a {color:#0B4E7A;}
-div.contentstructure a:hover {color:#E24602;}
+div.contentstructure a {color:var(--a4-accent-text, #9a3412);}
+div.contentstructure a:hover {color:var(--a4-accent-strong, #c2410c);}
 
 div.contentstructure ul.content_tree_menu
 {
@@ -56,7 +56,7 @@ div.contentstructure ul.content_tree_menu ul li.lastli
 
 div.contentstructure ul.content_tree_menu li.disabled a,
 div.contentstructure ul.content_tree_menu li.disabled a:hover,
-div.contentstructure ul.content_tree_menu li.disabled a:hover span {color:silver; outline:none; cursor:default; text-decoration:none;}
+div.contentstructure ul.content_tree_menu li.disabled a:hover span {color:var(--a4-disabled, #94a3b8); outline:none; cursor:default; text-decoration:none;}
 
 div.contentstructure ul.content_tree_menu li img
 {
@@ -76,7 +76,7 @@ div.contentstructure li span.node-name-normal
 
 div.contentstructure li.currentnode > a.image-text span.node-name-normal, div.contentstructure li.currentnode > a.image-text span.node-name-hidden, div.contentstructure li.currentnode > a.image-text span.node-name-hiddenbyparent /* Highlighting of current node */
 {
-    color: #E24602;
+    color: var(--a4-accent-strong, #c2410c);
     padding: 0 0.25em 0 0.2em;
 }
 
@@ -84,7 +84,7 @@ div.contentstructure li a.image-text span.node-name-hidden, div.contentstructure
 {
     font-weight: normal;
     font-style: normal;
-    background-color: #ddd;
+    background-color: var(--a4-line, #cbd5e1);
     padding: 0 0.2em 0 0.2em;
 }
 
@@ -92,13 +92,13 @@ div.contentstructure li a.image-text span.node-name-hiddenbyparent, div.contents
 {
     font-weight: normal;
     font-style: normal;
-    background-color: #eee;
+    background-color: var(--a4-soft, #f1f5f9);
     padding: 0 0.2em 0 0.2em;
 }
 
 div.contentstructure li a.image-text span.node-name-normal.disabled
 {
-    color:silver;
+    color:var(--a4-disabled, #94a3b8);
 }
 
 div.contentstructure span.node-hidden, div.contentstructure span.node-hiddenbyparent
