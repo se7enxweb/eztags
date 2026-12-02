@@ -1,7 +1,7 @@
 {
     "name": "se7enxweb/eztags",
     "description": "eZ Tags LS: taxonomy management for Exponential. A tag tree with synonyms and translations, a tags datatype with autocomplete, select and tree editing, a tags admin tab, fetch functions, attribute filters and a tag cloud.",
-    "type": "ezpublish-legacy-extension",
+    "type": "exponential-extension",
     "keywords": [
         "exponential",
         "ezpublish-legacy",
@@ -36,7 +36,7 @@
     },
     "require": {
         "php": ">=7.4",
-        "se7enxweb/ezpublish-legacy-installer": "*",
+        "se7enxweb/exponential-legacy-installer": "^2.2.6",
         "se7enxweb/expui": "^1.0.0.1"
     },
     "replace": {
@@ -47,6 +47,7 @@
         "se7enxweb/ezfind": "Tag suggestions, related tags and the tag cloud over Solr"
     },
     "extra": {
+        "exponential-extension-name": "eztags",
         "ezpublish-legacy-extension-name": "eztags",
         "installer-name": "eztags",
         "branch-alias": {
