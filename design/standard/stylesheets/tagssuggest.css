@@ -7,16 +7,14 @@ fieldset .button-add-tag {margin:0;}
 .jsonSuggestResults {
     display: none;
     top:100%;
-    border:1px solid #BBBBBB;
-    background: white;
+    border:1px solid var(--a4-line-strong, #94a3b8);
+    background: var(--a4-card, #fff);
     padding:0;
     /*margin:-1px 0 0;*/
     z-index:100000;
     overflow:hidden;
     width:100%;
--webkit-box-shadow: 0 2px 7px rgba(0, 0, 0, 0.75);
--moz-box-shadow:    0 2px 7px rgba(0, 0, 0, 0.75);
-box-shadow:         0 2px 7px rgba(0, 0, 0, 0.75);
+box-shadow:         var(--a4-shadow-m, 0 12px 32px -6px rgba(15, 23, 42, 0.12));
 position:         absolute;
 }
 
@@ -55,12 +53,12 @@ position:         absolute;
 .jsonSuggestResults .resultItem a {padding:5px;}
 .jsonSuggestResults .resultItem a img{margin-right:5px;}
 
-#search .jsonSuggestResults p {color:black;}
+#search .jsonSuggestResults p {color:var(--a4-ink, #1e293b);}
 
-.jsonSuggestResults .resultItem:nth-child(odd) {background-color:white;}
-.jsonSuggestResults .resultItem:nth-child(even) {background-color:#F5F5F5;}
+.jsonSuggestResults .resultItem:nth-child(odd) {background-color:var(--a4-card, #fff);}
+.jsonSuggestResults .resultItem:nth-child(even) {background-color:var(--a4-zebra, #f8fafc);}
 .jsonSuggestResults .resultItem a:hover,
-.jsonSuggestResults .resultItem a:focus {background-color:#D1DFE9;}
+.jsonSuggestResults .resultItem a:focus {background-color:var(--a4-accent-soft, rgba(241, 90, 40, 0.12));}
 
 .jsonSuggestResults .resultItem img {float:left; margin-right:10px;}
 
@@ -69,17 +67,17 @@ position:         absolute;
 .jsonSuggestResults .resultItem a{display: block;}
 
 /*.jsonSuggestResults .resultItem p.extra {position:absolute; bottom:3px; right:3px;}*/
-.jsonSuggestResults .resultItem span {float:right;margin-left:2em;color:grey;}
+.jsonSuggestResults .resultItem span {float:right;margin-left:2em;color:var(--a4-muted, #475569);}
 
 
 .tagssuggest ul {list-style:none; margin:10px 0 0; padding:0;}
-.tagssuggest li {margin:0 6px 10px 0; padding:3px 8px 3px 32px; float:left; color:white; background:#476CA3; border:1px solid #CACACA; border-radius:3px 3px 3px 3px; white-space:nowrap; position:relative;}
+.tagssuggest li {margin:0 6px 10px 0; padding:3px 8px 3px 32px; float:left; color:var(--a4-on-accent, #fff); background:var(--a4-accent-strong, #c2410c); border:1px solid var(--a4-accent-press, #9a3412); border-radius:3px 3px 3px 3px; white-space:nowrap; position:relative;}
 .tagssuggest .with_sortable li{cursor: move;}
 .tagssuggest li img {position:absolute; left:8px; top:50%; margin-top:-6px;}
-.tagssuggest li a {display:inline-block; vertical-align: middle; font-size:20px; margin:0 0 0 8px; cursor:pointer; color:white; text-decoration:none; outline:none; font-weight:bold;}
+.tagssuggest li a {display:inline-block; vertical-align: middle; font-size:20px; margin:0 0 0 8px; cursor:pointer; color:var(--a4-on-accent, #fff); text-decoration:none; outline:none; font-weight:bold;}
 .tagssuggest li.untranslated {cursor:pointer;} /*NOTE: what is this class?*/
-.tagssuggest li a:hover {color:black;}
-.tagssuggest .tags-suggested ul li {background:grey; border:1px solid black; cursor:pointer; font-weight:normal;}
+.tagssuggest li a:hover {color:var(--a4-on-accent, #fff); opacity:0.7;}
+.tagssuggest .tags-suggested ul li {background:var(--a4-soft, #f1f5f9); color:var(--a4-ink, #1e293b); border:1px solid var(--a4-line-strong, #94a3b8); cursor:pointer; font-weight:normal;}
 
 .tags-list p.loading,
 .tags-list p.no-results {line-height:24px; height:24px; margin:10px 0; display:none;}
@@ -95,8 +93,8 @@ position:         absolute;
 /* tags children filter box */
 
 #action-filter-input {
-    background: url("../images/search-icon.png") no-repeat scroll right padding-box #FFFFFF;
-    border: 1px solid #666666;
+    background: url("../images/search-icon.png") no-repeat scroll right padding-box var(--a4-field, #fff);
+    border: 1px solid var(--a4-field-line, #64748b);
     border-radius: 3px 3px 3px 3px;
     line-height: 19px !important;
     height: 19px;
