@@ -47,6 +47,7 @@
         "se7enxweb/ezfind": "Tag suggestions, related tags and the tag cloud over Solr"
     },
     "extra": {
+        "exponential": { "status": "supported" },
         "exponential-extension-name": "eztags",
         "ezpublish-legacy-extension-name": "eztags",
         "installer-name": "eztags",

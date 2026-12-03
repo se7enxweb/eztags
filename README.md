@@ -417,3 +417,5 @@ newer platforms as the [Netgen Tags Bundle](https://github.com/netgen/TagsBundle
 The history of the early versions is in [doc/CHANGELOG.md](doc/CHANGELOG.md), and
 a user manual of that time is in `doc/eztags-user-manual.pdf`. 7x and the
 Exponential Foundation maintain eZ Tags for Exponential.
+
+**Official status:** Officially Supported for Exponential 6.
