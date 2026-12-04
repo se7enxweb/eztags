@@ -1,5 +1,12 @@
 # eZ Tags extension changelog
 
+## 2.4.36 (2026-12-04)
+
+* Added: The feature set taxonomy of the Exponential API contract (doc/taxonomy-api.md): a tag with its path, synonyms
+  and translations, a lazy tree, autocomplete over keywords and synonyms, tagged content and related content weighted by
+  how rare the shared tags are, over REST and GraphQL. Needs tags/read; off until a siteaccess sets
+  EnabledSetList[]=taxonomy; nothing changes on a kernel without the operation catalogue.
+
 ## 2.4.32 (2026-11-19)
 
 * Fixed: The latest tags of the dashboard are the ten newest on MongoDB, instead of every tag: fetchList() on MongoDB read the count of a limit given as "length" only, and the dashboard asks with "limit".
