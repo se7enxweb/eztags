@@ -1,5 +1,12 @@
 # eZ Tags extension changelog
 
+## 2.4.37 (2026-12-05)
+
+* Fixed: tests/eztagsapioperationstest.php declares its stand-in of expApiOperationProvider with eval, so the kernel's
+  autoload generator no longer maps the interface to the script. On a kernel without the operation catalogue the first
+  interface_exists( 'expApiOperationProvider' ) ran the script and ended the process, which stopped the PHPUnit runs of
+  other extensions (cjw_newsletter's CI since 2.4.36).
+
 ## 2.4.36 (2026-12-04)
 
 * Added: The feature set taxonomy of the Exponential API contract (doc/taxonomy-api.md): a tag with its path, synonyms

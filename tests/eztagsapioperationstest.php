@@ -15,12 +15,11 @@
  *  API-05 - the LIKE pattern takes % and _ out of the text
  */
 
+// The stub is made with eval: declared in this file, the kernel's autoload generator would map the interface to this
+// script, and a kernel without the operation catalogue would run it (and exit) the first time code asks for the
+// interface, PHPUnit runs included.
 if ( !interface_exists( 'expApiOperationProvider' ) )
-{
-    interface expApiOperationProvider
-    {
-    }
-}
+    eval( 'interface expApiOperationProvider {}' );
 
 $failures = 0;
 function apiCheck( $ok, $message )
