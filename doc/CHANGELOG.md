@@ -1,5 +1,13 @@
 # eZ Tags extension changelog
 
+## 2.4.38 (2026-12-23)
+
+* Fixed: The children table of the tags admin (ezjsctagschildren::tagsChildren) sorts only by the columns it shows
+  (id, keyword, modified, ascending or descending); any other sort key sorts by keyword. The offset is never negative
+  and one request returns at most 100 rows.
+* Updated: The ezjscore server function ezjsctagschildren asks for the ezjscore/call policy with the function list
+  ezjsctagschildren. The Administrator role has it; see doc/UPGRADE.md for other roles that manage tags.
+
 ## 2.4.37 (2026-12-05)
 
 * Fixed: tests/eztagsapioperationstest.php declares its stand-in of expApiOperationProvider with eval, so the kernel's
