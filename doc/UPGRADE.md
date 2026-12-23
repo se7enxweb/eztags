@@ -1,5 +1,17 @@
 # eZ Tags extension upgrade instructions
 
+## Upgrade to 2.4.38
+
+The children table of a tag in the admin (Tags tab, a tag's children) loads its rows through the ezjscore server
+function `ezjsctagschildren`, which now asks for the `ezjscore/call` policy limited to that function. The
+Administrator role has every policy and needs nothing. Any other role whose users manage tags in the admin
+(an Editor role with `tags/*` policies, for example) needs one more policy, or the table stays empty:
+
+* Module `ezjscore`, function `call`, limitation `FunctionList`: `ezjsctagschildren`
+
+In the admin: Roles and policies, edit the role, New policy, ezjscore, call, then pick ezjsctagschildren from the
+function list. Clear the INI and content caches after the upgrade.
+
 ## Upgrade from 2.1 to 2.2
 
 Unpack the downloaded package into the `extension` directory of your eZ Publish installation
