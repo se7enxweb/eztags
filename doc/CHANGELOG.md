@@ -1,5 +1,12 @@
 # eZ Tags extension changelog
 
+## 2.4.39
+
+* Fixed: Tags work with all 62 content languages. eztags.main_language_id, eztags.language_mask and
+  eztags_keyword.language_id were 32 bit columns, so a tag in the 31st language could not be stored. New installations
+  have 64 bit columns; existing ones get them with `./console exp:upgrade`, or with
+  `update/database/<mysql|postgresql>/2.4/eztags-dbupdate-2.4.38-to-2.4.39.sql`. Every value stays.
+
 ## 2.4.38 (2026-12-23)
 
 * Fixed: The children table of the tags admin (ezjsctagschildren::tagsChildren) sorts only by the columns it shows
