@@ -8,8 +8,8 @@ CREATE TABLE eztags (
    path_string varchar(255) NOT NULL default '',
    modified integer NOT NULL default 0,
    remote_id varchar(100) NOT NULL default '',
-   main_language_id integer not null default 0,
-   language_mask integer not null default 0,
+   main_language_id bigint not null default 0,
+   language_mask bigint not null default 0,
    PRIMARY KEY (id),
    CONSTRAINT idx_eztags_remote_id UNIQUE  (remote_id)
 );
@@ -50,7 +50,7 @@ CREATE INDEX idx_eztags_attr_link_oaid_oav ON eztags_attribute_link (
  
 CREATE TABLE eztags_keyword (
    keyword_id integer not null default 0,
-   language_id integer not null default 0,
+   language_id bigint not null default 0,
    keyword varchar(255) NOT NULL default '',
    locale varchar(255) NOT NULL default '',
    status integer not null default 0,

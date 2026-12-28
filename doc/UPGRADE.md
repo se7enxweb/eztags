@@ -1,5 +1,19 @@
 # eZ Tags extension upgrade instructions
 
+## Upgrade to 2.4.39
+
+The language columns of the tag tables change from 32 to 64 bits, so tags work with all 62 content languages and not
+only the first 30. The change keeps every value and can be made twice. A site with up to 30 languages works without it.
+
+With Exponential 6.0.15 or later:
+
+    ./console exp:upgrade --only=2.4.39-eztags-language-width --apply
+
+With an earlier version, run the file of your database (SQLite, Oracle and MongoDB need nothing):
+
+    mysql -u "user" -p"password" -h"host" "database" < extension/eztags/update/database/mysql/2.4/eztags-dbupdate-2.4.38-to-2.4.39.sql
+    psql -U "user" -h "host" -f extension/eztags/update/database/postgresql/2.4/eztags-dbupdate-2.4.38-to-2.4.39.sql "database"
+
 ## Upgrade to 2.4.38
 
 The children table of a tag in the admin (Tags tab, a tag's children) loads its rows through the ezjscore server

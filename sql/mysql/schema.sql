@@ -7,8 +7,8 @@ CREATE TABLE `eztags` (
   `path_string` varchar(255) NOT NULL default '',
   `modified` int(11) NOT NULL default '0',
   `remote_id` varchar(100) NOT NULL default '',
-  `main_language_id` int(11) NOT NULL default '0',
-  `language_mask` int(11) NOT NULL default '0',
+  `main_language_id` bigint(20) NOT NULL default '0',
+  `language_mask` bigint(20) NOT NULL default '0',
   PRIMARY KEY ( `id` ),
   KEY `idx_eztags_keyword` ( `keyword` ),
   KEY `idx_eztags_keyword_id` ( `keyword`, `id` ),
@@ -31,7 +31,7 @@ CREATE TABLE `eztags_attribute_link` (
 
 CREATE TABLE `eztags_keyword` (
   `keyword_id` int(11) NOT NULL default '0',
-  `language_id` int(11) NOT NULL default '0',
+  `language_id` bigint(20) NOT NULL default '0',
   `keyword` varchar(255) NOT NULL default '',
   `locale` varchar(255) NOT NULL default '',
   `status` int(11) NOT NULL default '0',

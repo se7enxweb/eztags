@@ -1,0 +1,39 @@
+name: Language columns
+
+# The update of the language columns to 64 bits on MySQL and PostgreSQL. Only when a schema or an update file changes.
+on:
+  pull_request:
+    paths: ['sql/**', 'update/database/**', 'tests/database/**', '.github/workflows/language-columns.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    services:
+      mysql:
+        image: mysql:8.0
+        env:
+          MYSQL_ALLOW_EMPTY_PASSWORD: 'yes'
+        ports: ['3306:3306']
+        options: --health-cmd="mysqladmin ping -h 127.0.0.1" --health-interval=5s --health-timeout=5s --health-retries=30
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_HOST_AUTH_METHOD: trust
+        ports: ['5432:5432']
+        options: --health-cmd="pg_isready -U postgres" --health-interval=5s --health-timeout=5s --health-retries=30
+    steps:
+      - uses: actions/checkout@v4
+      - name: MySQL
+        run: tests/database/language_columns.sh mysql
+        env:
+          MYSQL_HOST: 127.0.0.1
+      - name: PostgreSQL
+        run: tests/database/language_columns.sh postgresql
+        env:
+          PGHOST: 127.0.0.1
+          PGUSER: postgres
