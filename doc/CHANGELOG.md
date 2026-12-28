@@ -1,6 +1,6 @@
 # eZ Tags extension changelog
 
-## 2.4.39
+## 2.4.39 (2026-12-28)
 
 * Fixed: Tags work with all 62 content languages. eztags.main_language_id, eztags.language_mask and
   eztags_keyword.language_id were 32 bit columns, so a tag in the 31st language could not be stored. New installations
