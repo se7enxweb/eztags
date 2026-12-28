@@ -62,8 +62,8 @@ class eZTagsAttributeFilter
         }
 
         $returnArray['joins'] = " $dbString
-                                  AND " . eZContentLanguage::languagesSQLFilter( 'i2' ) . " AND " .
-                                  eZContentLanguage::sqlFilter( 'i3', 'i2' ) . " AND ";
+                                  AND " . eZContentLanguage::languagesSQLFilter( 'i2', 'language_mask', expTagsLanguages::TAG ) . " AND " .
+                                  eZContentLanguage::sqlFilter( 'i3', 'i2', 'language_id', 'language_mask', false, expTagsLanguages::KEYWORD ) . " AND ";
 
         if ( isset( $params['language'] ) )
             eZContentLanguage::clearPrioritizedLanguages();
@@ -145,8 +145,8 @@ class eZTagsAttributeFilter
         }
 
         $returnArray['joins'] = " $dbString
-                                  AND " . eZContentLanguage::languagesSQLFilter( 'i2' ) . " AND " .
-                                  eZContentLanguage::sqlFilter( 'i3', 'i2' ) . " AND ";
+                                  AND " . eZContentLanguage::languagesSQLFilter( 'i2', 'language_mask', expTagsLanguages::TAG ) . " AND " .
+                                  eZContentLanguage::sqlFilter( 'i3', 'i2', 'language_id', 'language_mask', false, expTagsLanguages::KEYWORD ) . " AND ";
 
         if ( isset( $params['language'] ) )
             eZContentLanguage::clearPrioritizedLanguages();
@@ -222,8 +222,8 @@ class eZTagsAttributeFilter
         }
 
         $returnArray['joins'] = " $dbString
-                                  AND " . eZContentLanguage::languagesSQLFilter( 'i2' ) . " AND " .
-                                  eZContentLanguage::sqlFilter( 'i3', 'i2' ) . " AND ";
+                                  AND " . eZContentLanguage::languagesSQLFilter( 'i2', 'language_mask', expTagsLanguages::TAG ) . " AND " .
+                                  eZContentLanguage::sqlFilter( 'i3', 'i2', 'language_id', 'language_mask', false, expTagsLanguages::KEYWORD ) . " AND ";
 
         if ( isset( $params['language'] ) )
             eZContentLanguage::clearPrioritizedLanguages();

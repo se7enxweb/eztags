@@ -34,7 +34,8 @@ want to list, filter and link content by tag in templates.
   another, and see which content uses a tag.
 - **Synonyms**: "Automobile" can be a synonym of "Car"; filters and fetches can
   include synonyms or not.
-- **Multilingual tags**: each tag has translations and a main language, and can
+- **Multilingual tags**: each tag has translations and a main language (one of the
+  kernel's 62 with a bit; translations can be in any content language), and can
   be marked as always available.
 - **The `eztags` datatype** for content classes, with a subtree limit, a maximum
   number of tags, an option to hide the root tag, and three edit views:
