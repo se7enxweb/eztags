@@ -77,8 +77,8 @@ class Add extends \Exponential\Runnable\ModuleView
         if ( $locale === false )
         {
             /** @var eZContentLanguage[] $languages */
-            $languages = \eZContentLanguage::prioritizedLanguages();
-            if ( !is_array( $languages ) || empty( $languages ) )
+            $languages = \expTagsLanguages::mainLanguages( (array) \eZContentLanguage::prioritizedLanguages() );
+            if ( empty( $languages ) )
                 return $this->viewResult( isset( $Result ) ? $Result : null,  $Module->handleError( \eZError::KERNEL_NOT_FOUND, 'kernel' ) );
 
             if ( count( $languages ) == 1 )
@@ -101,7 +101,7 @@ class Add extends \Exponential\Runnable\ModuleView
 
         /** @var eZContentLanguage $language */
         $language = \eZContentLanguage::fetchByLocale( $locale );
-        if ( !$language instanceof \eZContentLanguage )
+        if ( !$language instanceof \eZContentLanguage || \expTagsLanguages::isExtra( $language ) )
             return $this->viewResult( isset( $Result ) ? $Result : null,  $Module->handleError( \eZError::KERNEL_NOT_FOUND, 'kernel' ) );
 
         $error = '';

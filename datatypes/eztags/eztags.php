@@ -581,9 +581,15 @@ class eZTags
      */
     static private function createAndLinkTag( eZContentObjectAttribute $attribute, $parentID, $parentPathString, $parentDepth, $keyword, $locale, $priority )
     {
-        $languageID = eZContentLanguage::idByLocale( $locale );
-        if ( $languageID === false )
+        $language = eZContentLanguage::fetchByLocale( $locale );
+        if ( !$language instanceof eZContentLanguage )
             return;
+
+        // The main language of a tag has a bit: for one typed in another language it is the main language of the content
+        $mainLanguage = expTagsLanguages::isExtra( $language ) ? $attribute->object()->initialLanguage() : $language;
+        if ( !$mainLanguage instanceof eZContentLanguage )
+            return;
+        $languageID = (int) $mainLanguage->attribute( 'id' );
 
         $ini = eZINI::instance( 'eztags.ini' );
         $alwaysAvailable = $ini->variable( 'GeneralSettings', 'DefaultAlwaysAvailable' );
@@ -598,13 +604,19 @@ class eZTags
             'language_mask'    => $languageID + $alwaysAvailable ), $locale );
         $tagObject->store();
 
-        $tagKeywordObject = new eZTagsKeyword( array(
-            'keyword_id'  => $tagObject->attribute( 'id' ),
-            'language_id' => $languageID + $alwaysAvailable,
-            'keyword'     => $keyword,
-            'locale'      => $locale,
-            'status'      => eZTagsKeyword::STATUS_PUBLISHED ) );
-        $tagKeywordObject->store();
+        $keywordLanguageIDs = array( $mainLanguage->attribute( 'locale' ) => $languageID + $alwaysAvailable );
+        if ( $mainLanguage !== $language )
+            $keywordLanguageIDs[$locale] = expTagsLanguages::keywordLanguageID( $language );
+        foreach ( $keywordLanguageIDs as $keywordLocale => $keywordLanguageID )
+        {
+            $tagKeywordObject = new eZTagsKeyword( array(
+                'keyword_id'  => $tagObject->attribute( 'id' ),
+                'language_id' => $keywordLanguageID,
+                'keyword'     => $keyword,
+                'locale'      => $keywordLocale,
+                'status'      => eZTagsKeyword::STATUS_PUBLISHED ) );
+            $tagKeywordObject->store();
+        }
 
         $tagObject->setAttribute( 'path_string', $tagObject->attribute( 'path_string' ) . $tagObject->attribute( 'id' ) . '/' );
         $tagObject->store();
@@ -642,8 +654,8 @@ class eZTags
      */
     static private function linkTag( eZContentObjectAttribute $attribute, eZTagsObject $tagObject, $keyword, $locale, $priority )
     {
-        $languageID = eZContentLanguage::idByLocale( $locale );
-        if ( $languageID === false )
+        $language = eZContentLanguage::fetchByLocale( $locale );
+        if ( !$language instanceof eZContentLanguage )
             return;
 
         if ( $locale == $attribute->attribute( 'language_code' ) )
@@ -652,7 +664,7 @@ class eZTags
             {
                 $tagKeywordObject = new eZTagsKeyword( array(
                     'keyword_id'  => $tagObject->attribute( 'id' ),
-                    'language_id' => $languageID,
+                    'language_id' => expTagsLanguages::keywordLanguageID( $language ),
                     'keyword'     => $keyword,
                     'locale'      => $locale,
                     'status'      => eZTagsKeyword::STATUS_PUBLISHED ) );
