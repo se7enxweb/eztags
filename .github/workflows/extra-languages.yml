@@ -16,11 +16,11 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          # Until the kernel's main branch has these languages, they are in the branch extra-languages.
-          - { php: '8.5', kernel: extra-languages, expected: 'kernel with languages beyond 62' }
-          - { php: '8.1', kernel: extra-languages, expected: 'kernel with languages beyond 62' }
-          - { php: '8.5', kernel: main, expected: 'kernel without languages beyond 62' }
-    name: Tags on kernel ${{ matrix.kernel }} (PHP ${{ matrix.php }})
+          - { php: '8.5', kernel: main, expected: 'kernel with languages beyond 62' }
+          - { php: '8.1', kernel: main, expected: 'kernel with languages beyond 62' }
+          # the last commit of the kernel's main branch without these languages
+          - { php: '8.5', kernel: ced0c081f818256e824fe2b69cd4d78b24be03a6, expected: 'kernel without languages beyond 62' }
+    name: Tags on a ${{ matrix.expected }} (PHP ${{ matrix.php }})
     steps:
       - uses: actions/checkout@v4
       - uses: actions/checkout@v4
