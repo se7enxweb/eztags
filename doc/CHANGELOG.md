@@ -1,15 +1,12 @@
 # eZ Tags extension changelog
 
-## Unreleased
+## 2.4.39 (2026-12-31)
 
 * Added: Tags can be translated into the content languages beyond the 62nd, on a kernel that has them. Such a keyword is
   in eztags_keyword with its locale and language_id 0; the tables do not change. It counts when it is published, is
   found in fetches, the tree, the search, the autocomplete and the attribute filters, and can be removed like any other.
   The main translation of a tag is always in one of the 62: a tag typed in content of another language gets the keyword
   in the main language of the content too. Nothing changes on other kernels.
-
-## 2.4.39
-
 * Fixed: Tags work with all 62 content languages. eztags.main_language_id, eztags.language_mask and
   eztags_keyword.language_id were 32 bit columns, so a tag in the 31st language could not be stored. New installations
   have 64 bit columns; existing ones get them with `./console exp:upgrade`, or with
