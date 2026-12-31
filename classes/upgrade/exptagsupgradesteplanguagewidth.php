@@ -144,7 +144,7 @@ class expTagsUpgradeStepLanguageWidth extends expUpgradeSchemaStep
      * @param string[] $columns
      * @return string statements, each ending in ";\n"
      */
-    protected function statements( expUpgradeContext $context, $table, array $columns )
+    protected function tableStatements( expUpgradeContext $context, $table, array $columns )
     {
         $sql = self::sql( $context->engine(), $table, $columns );
         $before = '';
@@ -304,7 +304,7 @@ class expTagsUpgradeStepLanguageWidth extends expUpgradeSchemaStep
         $columns = $this->columns( $context );
         foreach ( $columns['narrow'] as $table => $names )
             $lines[] = 'widen ' . implode( ', ', self::names( array( $table => $names ) ) ) . ': '
-                     . preg_replace( '/\s+/', ' ', trim( $this->statements( $context, $table, $names ) ) );
+                     . preg_replace( '/\s+/', ' ', trim( $this->tableStatements( $context, $table, $names ) ) );
         if ( !$lines && $context->engine() === 'duckdb' )
             foreach ( (array)self::duckDBRecorded( $context->db() ) as $table => $indexes )
                 $lines[] = "make the indexes of $table again that are missing: " . implode( ', ', array_keys( array_diff_key( $indexes, self::duckDBIndexes( $context->db(), $table ) ) ) );
@@ -327,7 +327,7 @@ class expTagsUpgradeStepLanguageWidth extends expUpgradeSchemaStep
         }
         foreach ( $columns['narrow'] as $table => $names )
         {
-            $sql = $context->engine() === 'duckdb' ? '' : $this->statements( $context, $table, $names );
+            $sql = $context->engine() === 'duckdb' ? '' : $this->tableStatements( $context, $table, $names );
             if ( $sql !== '' )
                 $this->change( $context, $table, $sql );
             $done[] = 'widened ' . implode( ', ', self::names( array( $table => $names ) ) ) . ' to 64 bits';

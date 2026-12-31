@@ -60,6 +60,7 @@ if ( !class_exists( 'expUpgradeSchemaStep' ) )
         const PRESENT = "present"; const MISSING = "missing"; const NOT_APPLICABLE = "not-applicable"; const UNKNOWN = "unknown";
         protected static function effect( $effect, $detail = "" ) { return array( "effect" => $effect, "detail" => $detail ); }
         protected static function params( $engine ) { return array(); }
+        protected function statements( expUpgradeContext $context, array $missing ) { return array(); }
         protected static function handler( $engine, array $schema ) { return $engine === "none" ? false : new lwHandler(); }
     }
     class lwHandler
