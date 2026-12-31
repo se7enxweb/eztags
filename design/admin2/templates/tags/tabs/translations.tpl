@@ -32,7 +32,7 @@
                     </td>
                     <td>{$translation.keyword|wash}</td>
                     <td>{$translation.locale|wash}</td>
-                    <td><input type="radio" {if $has_edit_access|not}disabled="disabled"{/if} {if $translation.locale|eq( $tag.main_translation.locale )} checked="checked" class="main-translation-radio main-translation-radio-initial" data-eztags-highlight-reset="1"{else} class="main-translation-radio"{/if} data-eztags-highlight="tab-translations-list-set-main" name="MainLocale" value="{$translation.locale|wash}" /></td>
+                    <td><input type="radio" {if or( $has_edit_access|not, $translation.language_id|eq( 0 ) )}disabled="disabled"{/if} {if $translation.locale|eq( $tag.main_translation.locale )} checked="checked" class="main-translation-radio main-translation-radio-initial" data-eztags-highlight-reset="1"{else} class="main-translation-radio"{/if} data-eztags-highlight="tab-translations-list-set-main" name="MainLocale" value="{$translation.locale|wash}" /></td>
                     {if $has_edit_access}
                         <td><a href={concat( '/tags/', cond( $tag.main_tag_id|eq( 0 ), 'edit', 'editsynonym' ), '/', $tag.id, '/', $translation.locale )|ezurl}><img src={'edit.gif'|ezimage} width="16" height="16" alt="{'Edit in <%language_name>.'|i18n( 'extension/eztags/tags/view', , hash( '%language_name', $translation.language_name.name ) )|wash}" /></a></td>
                     {/if}

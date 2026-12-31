@@ -1,0 +1,47 @@
+name: Languages without a bit
+on:
+  pull_request:
+  push:
+    branches: [main, master]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  # The test needs the files of a kernel, no installation and no server: SQLite in memory.
+  tags:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { php: '8.5', kernel: main, expected: 'kernel with languages beyond 62' }
+          - { php: '8.1', kernel: main, expected: 'kernel with languages beyond 62' }
+          # the last commit of the kernel's main branch without these languages
+          - { php: '8.5', kernel: ced0c081f818256e824fe2b69cd4d78b24be03a6, expected: 'kernel without languages beyond 62' }
+    name: Tags on a ${{ matrix.expected }} (PHP ${{ matrix.php }})
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          repository: se7enxweb/exponential
+          ref: ${{ matrix.kernel }}
+          path: kernel
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: ${{ matrix.php }}
+          extensions: sqlite3, mbstring, dom
+          tools: composer
+          coverage: none
+      - name: The package the kernel's file handling needs
+        run: composer require --no-interaction --no-progress --working-dir="$(mkdir -p packages && cd packages && pwd)" se7enxweb/expcomponents-base
+      - name: Test
+        env:
+          EXPONENTIAL_KERNEL: ${{ github.workspace }}/kernel
+          EXPONENTIAL_VENDOR: ${{ github.workspace }}/packages/vendor
+          EXPECTED: ${{ matrix.expected }}
+        run: |
+          php tests/eztagsextralanguagestest.php | tee result.txt
+          # a skipped test, or one that ran on the other kind of kernel, is no success
+          grep -qF "PASS: all checks ($EXPECTED)" result.txt

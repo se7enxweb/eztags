@@ -92,15 +92,20 @@ class Editsynonym extends \Exponential\Runnable\ModuleView
         {
             $tagTranslation = new \eZTagsKeyword( array( 'keyword_id'  => $tag->attribute( 'id' ),
                                                         'keyword'     => '',
-                                                        'language_id' => $language->attribute( 'id' ),
+                                                        'language_id' => \expTagsLanguages::keywordLanguageID( $language ),
                                                         'locale'      => $language->attribute( 'locale' ),
                                                         'status'      => \eZTagsKeyword::STATUS_DRAFT ) );
 
-            $tagTranslation->store();
-            $tag->updateLanguageMask();
+            // A keyword without a bit counts when it is published: a new one is stored when the form is saved
+            if ( !\expTagsLanguages::isExtra( $language ) )
+            {
+                $tagTranslation->store();
+                $tag->updateLanguageMask();
+            }
         }
 
-        $tag = \eZTagsObject::fetch( $tagID, $language->attribute( 'locale' ) );
+        if ( !\expTagsLanguages::isExtra( $language ) || $tagTranslation->attribute( 'status' ) == \eZTagsKeyword::STATUS_PUBLISHED )
+            $tag = \eZTagsObject::fetch( $tagID, $language->attribute( 'locale' ) );
         if ( !$tag instanceof \eZTagsObject )
             return $this->viewResult( isset( $Result ) ? $Result : null,  $Module->handleError( \eZError::KERNEL_NOT_FOUND, 'kernel' ) );
 
@@ -157,6 +162,7 @@ class Editsynonym extends \Exponential\Runnable\ModuleView
 
         $tpl->setVariable( 'tag', $tag );
         $tpl->setVariable( 'language', $language );
+        $tpl->setVariable( 'can_be_main_language', !\expTagsLanguages::isExtra( $language ) );
         $tpl->setVariable( 'error', $error );
 
         $Result = array();

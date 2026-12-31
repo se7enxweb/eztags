@@ -942,6 +942,8 @@ class eZTagsObject extends eZPersistentObject
             $db = eZDB::instance();
             $customConds .= " AND " . eZContentLanguage::languagesSQLFilter( 'eztags' ) . " ";
             $customConds .= " AND eztags_keyword.locale = '" . $db->escapeString( $locale ) . "' ";
+            if ( expTagsLanguages::isExtra( eZContentLanguage::fetchByLocale( $locale ) ) )
+                $customConds .= " AND eztags_keyword.status = " . eZTagsKeyword::STATUS_PUBLISHED . " ";
         }
         else
         {
@@ -1672,7 +1674,18 @@ class eZTagsObject extends eZPersistentObject
     public function getAvailableLanguages()
     {
         $languages = eZContentLanguage::decodeLanguageMask( $this->attribute( 'language_mask' ), true );
-        return $languages['language_list'];
+        if ( !expTagsLanguages::hasExtra() )
+            return $languages['language_list'];
+
+        // A language without a bit is in no mask: its published keyword says it
+        $list = $languages['language_list'];
+        foreach ( $this->getTranslations() as $translation )
+        {
+            if ( (int) $translation->attribute( 'language_id' ) === 0 && $translation->attribute( 'status' ) == eZTagsKeyword::STATUS_PUBLISHED &&
+                 !in_array( $translation->attribute( 'locale' ), $list ) )
+                $list[] = $translation->attribute( 'locale' );
+        }
+        return $list;
     }
 
     /**
@@ -1689,7 +1702,7 @@ class eZTagsObject extends eZPersistentObject
     }
 
     /**
-     * Sets the main translation of the tag to provided locale
+     * Sets the main translation of the tag to provided locale, which must be a language with a bit
      *
      * @param string $locale
      *
@@ -1700,7 +1713,7 @@ class eZTagsObject extends eZPersistentObject
         $trans = $this->translationByLocale( $locale );
         /** @var eZContentLanguage $language */
         $language = eZContentLanguage::fetchByLocale( $locale );
-        if ( !$trans instanceof eZTagsKeyword || !$language instanceof eZContentLanguage )
+        if ( !$trans instanceof eZTagsKeyword || !$language instanceof eZContentLanguage || expTagsLanguages::isExtra( $language ) )
             return false;
 
         $this->setAttribute( 'main_language_id', $language->attribute( 'id' ) );
