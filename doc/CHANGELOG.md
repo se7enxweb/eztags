@@ -6,6 +6,9 @@
   the step of 2.4.39 stopped with "Cannot alter entry" and a new installation ended with a failed migration. The step
   now drops the indexes of the table, widens the columns and makes the same indexes again. It writes them down first,
   so an error or a killed process loses none: the next run makes them again.
+* Added: With DuckDB 1.x, on a kernel whose driver cannot repair the file, the step starts only when
+  `[UpgradeSettings] DuckDBFileIsCopied=enabled` in eztags.ini says that the database file was copied: DuckDB 1.5 may
+  not open its file again when the process is killed during the step. doc/UPGRADE.md tells how to open it then.
 * Fixed: On SQL Server and MonetDB the step runs in a transaction too, so an error leaves the table as it was. On SQL
   Server a default constraint with a name of its own is no obstacle any more.
 

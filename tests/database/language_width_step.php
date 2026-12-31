@@ -17,6 +17,9 @@
  *  LS-06 - stopped at each statement in turn (DuckDB, MonetDB, SQL Server): rows and indexes are as before, no table is
  *          changed in part (DuckDB: one of two columns may be wide), and the next run completes. DuckDB also with a
  *          process that is killed: indexes may be missing then, the step says so, and the next run makes them again
+ *  LS-07 - DuckDB 1.x on a kernel whose driver cannot repair the file: the step refuses and changes nothing until the
+ *          setting says that the file was copied; a file DuckDB cannot open after LS-06 opens after the statements of
+ *          doc/UPGRADE.md, with all rows
  */
 
 $engine = isset( $argv[1] ) ? $argv[1] : '';
@@ -82,7 +85,18 @@ function lsConnect( $engine, $file = null )
     {
         case 'duckdb':
             $class = lsStoppingClass( 'expDuckDBDB' );
-            return new $class( array( 'database' => $file, 'duckdb' => array( 'Library' => getenv( 'EXP_TEST_DUCKDB_LIBRARY' ), 'LockWait' => 5, 'Threads' => 2 ) ) );
+            $parameters = array( 'database' => $file, 'duckdb' => array( 'Library' => getenv( 'EXP_TEST_DUCKDB_LIBRARY' ), 'LockWait' => 5, 'Threads' => 2 ) );
+            try
+            {
+                return new $class( $parameters );
+            }
+            catch ( eZDBNoConnectionException $e )
+            {
+                if ( strpos( $e->getMessage(), 'GetDefaultDatabase' ) === false )
+                    throw $e;
+                lsReadLog( $file );
+                return new $class( $parameters );
+            }
         case 'sqlserver':
             require_once "$kits/sqlserver/expSQLServerTestKit.php";
             $db = expSQLServerTestKit::liveDriver();
@@ -115,6 +129,20 @@ function lsConnect( $engine, $file = null )
     return "unknown engine '$engine'";
 }
 
+/** What doc/UPGRADE.md says for a file DuckDB 1.x cannot open after a killed process */
+function lsReadLog( $file )
+{
+    $duck = new expDuckDBFFI( getenv( 'EXP_TEST_DUCKDB_LIBRARY' ) );
+    $done = $duck->open( ':memory:' );
+    foreach ( array( "ATTACH '$file' AS f", 'CHECKPOINT f', 'DETACH f' ) as $sql )
+        $done = $done && $duck->query( $sql ) !== false;
+    if ( !$done )
+        exit( "FAIL: duckdb: the file cannot be opened again: $duck->Error\n" );
+    $duck->close();
+    $GLOBALS['lsRepaired']++;
+}
+$lsRepaired = 0;
+
 /** The tables of 2.4.38: the schema of the extension, the three columns with 32 bits */
 function lsSchema()
 {
@@ -128,11 +156,26 @@ function lsSchema()
 }
 
 /** An empty database with the old tables and rows in them */
-function lsOldTables( $db, $engine )
+function lsOldTables( &$db, $engine )
 {
     $kits = array( 'firebird' => 'expFirebirdTestKit', 'db2' => 'expDb2TestKit', 'informix' => 'expDb2TestKit' );
     if ( isset( $kits[$engine] ) )
+    {
+        // a server may keep a table in use for the connection that read it: a new one drops the tables
+        $db->close();
+        $db = lsConnect( $engine );
+        if ( !is_object( $db ) )
+            exit( "FAIL: $engine: $db\n" );
+        eZDB::setInstance( $db );
+        $GLOBALS['context'] = new expUpgradeContext( $db, true );
+        foreach ( array( eZDBInterface::RELATION_VIEW, eZDBInterface::RELATION_TABLE, eZDBInterface::RELATION_SEQUENCE ) as $type )
+            if ( $db->relationList( $type ) === false )
+            {
+                $db->setError();
+                exit( "FAIL: $engine: the list of the relations of type $type cannot be read: " . $db->errorMessage() . "\n" );
+            }
         call_user_func( array( $kits[$engine], 'emptyDatabase' ), $db );
+    }
     else
         foreach ( array( eZDBInterface::RELATION_TABLE, eZDBInterface::RELATION_SEQUENCE ) as $type )
             if ( $type === eZDBInterface::RELATION_TABLE || in_array( $engine, array( 'postgresql', 'duckdb' ), true ) )
@@ -183,6 +226,10 @@ function lsRead( $db, $engine, $withTypes = true )
     foreach ( array( 'eztags', 'eztags_attribute_link', 'eztags_keyword' ) as $table )
     {
         $tables[$table] = array( 'fields' => $schema[$table]['fields'], 'indexes' => $schema[$table]['indexes'] );
+        // the kernel's readers for MySQL and PostgreSQL give the default of an int as the number 0 and that of a bigint as the text '0'
+        foreach ( $tables[$table]['fields'] as $name => $field )
+            if ( isset( $field['default'] ) && is_int( $field['default'] ) )
+                $tables[$table]['fields'][$name]['default'] = (string)$field['default'];
         if ( !$withTypes && isset( LS_COLUMNS[$table] ) )
             foreach ( LS_COLUMNS[$table] as $column )
                 unset( $tables[$table]['fields'][$column]['type'], $tables[$table]['fields'][$column]['length'] );
@@ -234,6 +281,7 @@ $context = new expUpgradeContext( $db, true );
 // The process LS-06 starts, to be killed in the middle of the step
 if ( isset( $argv[3] ) )
 {
+    eZINI::instance( 'eztags.ini' )->setVariable( 'UpgradeSettings', 'DuckDBFileIsCopied', 'enabled' );
     $lsStop = (int)$argv[3];
     $lsKill = true;
     echo lsApply( $step, $context );
@@ -241,6 +289,19 @@ if ( isset( $argv[3] ) )
 }
 
 echo 'server: ', json_encode( $db->databaseServerVersion() ), "\n";
+
+// LS-07
+$mustRefuse = $engine === 'duckdb' && (int)$db->databaseServerVersion()['values'][0] < 2 && !method_exists( 'expDuckDBDB', 'isUnreadLog' );
+if ( $mustRefuse )
+{
+    lsOldTables( $db, $engine );
+    $before = array( lsRows( $db ), lsRead( $db, $engine ), $db->relationList() );
+    $error = lsApply( $step, $context );
+    lsCheck( strpos( $error, 'DuckDBFileIsCopied' ) !== false, 'LS-07 the step refuses without a copy of the file', $error );
+    lsSame( $before, array( lsRows( $db ), lsRead( $db, $engine ), $db->relationList() ), 'LS-07 and changes nothing' );
+    lsSame( 'missing', lsState( $step, $context ), 'LS-07 and is still to be done' );
+    eZINI::instance( 'eztags.ini' )->setVariable( 'UpgradeSettings', 'DuckDBFileIsCopied', 'enabled' );
+}
 
 // LS-01
 lsOldTables( $db, $engine );
@@ -351,16 +412,18 @@ if ( $engine === 'duckdb' || in_array( $engine, expTagsUpgradeStepLanguageWidth:
             // the tables are changed one after the other: the first may be complete when the second stops
             $after = lsRead( $db, $engine );
             $lost = $engine === 'duckdb' && $after['duckdb'] !== $before[1]['duckdb'];
+            // an index may be missing only when its own CREATE INDEX failed or the process was killed: the next run makes it
+            $mayMiss = $mode === 'kill' || ( $engine === 'duckdb' && preg_match( '/before: CREATE (UNIQUE )?INDEX/', $error ) );
             foreach ( array( 'eztags', 'eztags_keyword' ) as $table )
             {
                 $wide = $after[$table]['fields'] !== $before[1][$table]['fields'];
                 $same = $after[$table]['indexes'] === $before[1][$table]['indexes'];
                 $columns = $step->columns( $context );
                 $left = isset( $columns['narrow'][$table] ) ? count( $columns['narrow'][$table] ) : 0;
-                if ( ( !$same && $mode !== 'kill' ) || ( $wide && $left && $engine !== 'duckdb' ) )
+                if ( ( !$same && !$mayMiss ) || ( $wide && $left && $engine !== 'duckdb' ) )
                     lsCheck( false, "LS-06 $mode: stopped at statement $stop, $table is changed in part", $error );
             }
-            if ( $lost && $mode !== 'kill' )
+            if ( $lost && !$mayMiss )
                 lsCheck( false, "LS-06 $mode: stopped at statement $stop, an index is lost", json_encode( $after['duckdb'] ) );
             if ( $lost )
                 $withoutIndex++;
@@ -381,6 +444,8 @@ if ( $engine === 'duckdb' || in_array( $engine, expTagsUpgradeStepLanguageWidth:
             lsCheck( $withoutIndex > 3, "LS-06 kill: $withoutIndex of them had left indexes out, which the next run made again" );
     }
 }
+if ( $mustRefuse )
+    lsCheck( $lsRepaired > 0, "LS-07 $lsRepaired files DuckDB could not open after a killed process were opened again, with all rows" );
 $db->close();
 if ( $file !== null )
     foreach ( (array)glob( "$file*" ) as $left )

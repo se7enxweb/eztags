@@ -10,6 +10,22 @@ again with this version:
 Should the step be killed on DuckDB, run it again: it makes the indexes again that are missing. Until then the table
 `eztags_language_width` holds their definitions; do not remove it.
 
+With DuckDB 1.x the step may refuse to start, because DuckDB 1.5 may not open its file again when the process is killed
+during the step. Update DuckDB to 2.0, or stop the site, copy the database file and set this in
+settings/override/eztags.ini.append.php:
+
+    [UpgradeSettings]
+    DuckDBFileIsCopied=enabled
+
+If the file does not open any more ("Failure while replaying WAL file ... no default database set"), keep the `.wal`
+file next to it. Start the `duckdb` program without a file and run:
+
+    ATTACH '/path/to/the-file.duckdb' AS f;
+    CHECKPOINT f;
+    DETACH f;
+
+The file opens again then, with all rows. Newer kernels do this by themselves.
+
 Not tested: the step on SAP HANA, on SAP ASE and on databases reached only through ODBC. Make a copy of the database
 before you run it there.
 

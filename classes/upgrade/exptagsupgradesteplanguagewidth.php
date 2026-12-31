@@ -221,6 +221,27 @@ class expTagsUpgradeStepLanguageWidth extends expUpgradeSchemaStep
     }
 
     /**
+     * DuckDB 1.x cannot always read its own write-ahead log after a process was killed that had changed a table whose id
+     * comes from a sequence, so the file does not open again. The driver of newer kernels repairs that
+     * (expDuckDBDB::isUnreadLog()). Without it the columns are changed only when the site says that the file was copied.
+     *
+     * @param eZDBInterface $db
+     * @return string why nothing is changed, empty when nothing speaks against it
+     */
+    public static function duckDBRefusal( $db )
+    {
+        $version = $db->databaseServerVersion();
+        if ( ( isset( $version['values'][0] ) && (int)$version['values'][0] >= 2 ) || method_exists( $db, 'isUnreadLog' ) )
+            return '';
+        $ini = eZINI::instance( 'eztags.ini' );
+        if ( $ini->hasVariable( 'UpgradeSettings', 'DuckDBFileIsCopied' ) && $ini->variable( 'UpgradeSettings', 'DuckDBFileIsCopied' ) === 'enabled' )
+            return '';
+        return 'Nothing was changed: with DuckDB ' . ( isset( $version['string'] ) ? $version['string'] : '1.x' ) . ' the database file could be unreadable'
+             . ' if the process is killed during this step. Stop the site, copy the database file and set [UpgradeSettings] DuckDBFileIsCopied=enabled'
+             . ' in eztags.ini, or update DuckDB to 2.0; then run the step again';
+    }
+
+    /**
      * DuckDB refuses to change a column in the transaction that dropped its index, so every statement is stored by
      * itself. The indexes are written down first: after an error they are made again at once, and after a killed process
      * by the next run, for which detect() reports the step as missing.
@@ -234,6 +255,9 @@ class expTagsUpgradeStepLanguageWidth extends expUpgradeSchemaStep
         $db = $context->db();
         if ( $db->transactionCounter() > 0 )
             throw new RuntimeException( 'DuckDB cannot change these columns inside a transaction' );
+        $refusal = self::duckDBRefusal( $db );
+        if ( $refusal !== '' )
+            throw new RuntimeException( $refusal );
         $recorded = (array)self::duckDBRecorded( $db );
         $rows = array();
         $sql = '';
@@ -302,6 +326,8 @@ class expTagsUpgradeStepLanguageWidth extends expUpgradeSchemaStep
     {
         $lines = array();
         $columns = $this->columns( $context );
+        if ( $columns['narrow'] && $context->engine() === 'duckdb' && ( $refusal = self::duckDBRefusal( $context->db() ) ) !== '' )
+            $lines[] = $refusal;
         foreach ( $columns['narrow'] as $table => $names )
             $lines[] = 'widen ' . implode( ', ', self::names( array( $table => $names ) ) ) . ': '
                      . preg_replace( '/\s+/', ' ', trim( $this->tableStatements( $context, $table, $names ) ) );
