@@ -161,7 +161,8 @@ function lsOldTables( &$db, $engine )
     $kits = array( 'firebird' => 'expFirebirdTestKit', 'db2' => 'expDb2TestKit', 'informix' => 'expDb2TestKit' );
     if ( isset( $kits[$engine] ) )
     {
-        // a server may keep a table in use for the connection that read it: a new one drops the tables
+        // On Firebird the list of the tables could not be read any more on the connection of the test, and can be on a
+        // new one. The cause is not known; probably the server keeps what the connection has read in use.
         $db->close();
         $db = lsConnect( $engine );
         if ( !is_object( $db ) )
