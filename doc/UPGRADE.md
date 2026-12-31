@@ -7,6 +7,12 @@ again with this version:
 
     ./console exp:migration:resume --apply
 
+Should the step be killed on DuckDB, run it again: it makes the indexes again that are missing. Until then the table
+`eztags_language_width` holds their definitions; do not remove it.
+
+Not tested: the step on SAP HANA, on SAP ASE and on databases reached only through ODBC. Make a copy of the database
+before you run it there.
+
 ## Upgrade to 2.4.39
 
 The language columns of the tag tables change from 32 to 64 bits, so tags work with all 62 content languages and not

@@ -14,8 +14,9 @@
  *  LS-03 - a second run finds nothing to do
  *  LS-04 - with an index of the site's own on a language column: widened with the index kept, or an error and nothing changed
  *  LS-05 - SQL Server: a default constraint with a name of its own
- *  LS-06 - stopped at each statement in turn (DuckDB, MonetDB, SQL Server): everything is as before, and the next run
- *          completes. DuckDB also without transactions, and with a process that is killed
+ *  LS-06 - stopped at each statement in turn (DuckDB, MonetDB, SQL Server): rows and indexes are as before, no table is
+ *          changed in part (DuckDB: one of two columns may be wide), and the next run completes. DuckDB also with a
+ *          process that is killed: indexes may be missing then, the step says so, and the next run makes them again
  */
 
 $engine = isset( $argv[1] ) ? $argv[1] : '';
@@ -57,7 +58,7 @@ function lsStoppingClass( $class )
         {
             function query( \$sql, \$server = false )
             {
-                if ( \$GLOBALS['lsStop'] && preg_match( '/^\\s*(DROP|ALTER|CREATE|UPDATE)\\b/i', \$sql ) && --\$GLOBALS['lsStop'] === 0 )
+                if ( \$GLOBALS['lsStop'] && preg_match( '/^\\s*(DROP|ALTER|CREATE|UPDATE|INSERT)\\b/i', \$sql ) && --\$GLOBALS['lsStop'] === 0 )
                 {
                     if ( \$GLOBALS['lsKill'] )
                         posix_kill( getmypid(), 9 );
@@ -316,16 +317,16 @@ if ( $engine === 'sqlserver' )
 }
 
 // LS-06
-if ( in_array( $engine, expTagsUpgradeStepLanguageWidth::TRANSACTION_ENGINES, true ) )
+if ( $engine === 'duckdb' || in_array( $engine, expTagsUpgradeStepLanguageWidth::TRANSACTION_ENGINES, true ) )
 {
     $modes = $engine === 'duckdb' ? array( 'enabled', 'disabled', 'kill' ) : array( 'enabled' );
     foreach ( $modes as $mode )
     {
         eZINI::instance()->setVariable( 'DatabaseSettings', 'Transactions', $mode === 'disabled' ? 'disabled' : 'enabled' );
-        for ( $stop = 1, $stopped = 0; $stop < 60; $stop++ )
+        for ( $stop = 1, $stopped = 0, $withoutIndex = 0; $stop < 60; $stop++ )
         {
             lsOldTables( $db, $engine );
-            $before = array( lsRows( $db ), lsRead( $db, $engine, $mode !== 'disabled' ) );
+            $before = array( lsRows( $db ), lsRead( $db, $engine ), lsRead( $db, $engine, false ) );
             if ( $mode === 'kill' )
             {
                 $db->close();
@@ -348,25 +349,36 @@ if ( in_array( $engine, expTagsUpgradeStepLanguageWidth::TRANSACTION_ENGINES, tr
                 break;
             $stopped++;
             // the tables are changed one after the other: the first may be complete when the second stops
-            $after = lsRead( $db, $engine, $mode !== 'disabled' );
+            $after = lsRead( $db, $engine );
+            $lost = $engine === 'duckdb' && $after['duckdb'] !== $before[1]['duckdb'];
             foreach ( array( 'eztags', 'eztags_keyword' ) as $table )
             {
                 $wide = $after[$table]['fields'] !== $before[1][$table]['fields'];
                 $same = $after[$table]['indexes'] === $before[1][$table]['indexes'];
                 $columns = $step->columns( $context );
                 $left = isset( $columns['narrow'][$table] ) ? count( $columns['narrow'][$table] ) : 0;
-                if ( !$same || ( $wide && $left && $mode !== 'disabled' ) )
+                if ( ( !$same && $mode !== 'kill' ) || ( $wide && $left && $engine !== 'duckdb' ) )
                     lsCheck( false, "LS-06 $mode: stopped at statement $stop, $table is changed in part", $error );
             }
-            if ( $engine === 'duckdb' && $after['duckdb'] !== $before[1]['duckdb'] )
+            if ( $lost && $mode !== 'kill' )
                 lsCheck( false, "LS-06 $mode: stopped at statement $stop, an index is lost", json_encode( $after['duckdb'] ) );
+            if ( $lost )
+                $withoutIndex++;
+            if ( $lost && lsState( $step, $context ) !== 'missing' )
+                lsCheck( false, "LS-06 $mode: stopped at statement $stop, an index is missing and the step does not say so" );
             if ( lsRows( $db ) !== $before[0] )
                 lsCheck( false, "LS-06 $mode: stopped at statement $stop, the rows are not the same", $error );
             $error = lsApply( $step, $context );
             if ( $error !== '' || lsState( $step, $context ) !== 'present' || lsRows( $db ) !== $before[0] )
                 lsCheck( false, "LS-06 $mode: stopped at statement $stop, the next run does not complete it", $error );
+            if ( lsRead( $db, $engine, false ) !== $before[2] )
+                lsCheck( false, "LS-06 $mode: stopped at statement $stop, the next run leaves other indexes or columns", json_encode( lsRead( $db, $engine, false ) ) );
+            if ( $engine === 'duckdb' && expKernelTableSchema::exists( expTagsUpgradeStepLanguageWidth::DUCKDB_INDEXES, $db, true ) )
+                lsCheck( false, "LS-06 $mode: stopped at statement $stop, the list of the indexes stays behind" );
         }
-        lsCheck( $stopped > 3 && $stop < 60, "LS-06 $mode: stopped at each of $stopped statements, nothing was left half done and the next run completed it" );
+        lsCheck( $stopped > 3 && $stop < 60, "LS-06 $mode: stopped at each of $stopped statements, nothing was lost and the next run completed it" );
+        if ( $mode === 'kill' )
+            lsCheck( $withoutIndex > 3, "LS-06 kill: $withoutIndex of them had left indexes out, which the next run made again" );
     }
 }
 $db->close();

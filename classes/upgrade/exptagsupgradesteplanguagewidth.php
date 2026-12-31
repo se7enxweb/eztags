@@ -31,7 +31,10 @@ class expTagsUpgradeStepLanguageWidth extends expUpgradeSchemaStep
     const WIDE_ENGINES = array( 'sqlite', 'oracle', 'mongodb', 'couchbase', 'couchdb', 'neo4j', 'neptune', 'arangodb', 'surrealdb' );
 
     /** These undo changed tables with the transaction, so a step that stops half way leaves everything as it was */
-    const TRANSACTION_ENGINES = array( 'duckdb', 'monetdb', 'sqlserver' );
+    const TRANSACTION_ENGINES = array( 'monetdb', 'sqlserver' );
+
+    /** DuckDB: the indexes the step has to make again. The table exists only while the step runs, or after it was killed */
+    const DUCKDB_INDEXES = 'eztags_language_width';
 
     /** The names the catalogues give to an integer of 32 bits or less */
     const NARROW_TYPES = array( 'int', 'integer', 'int4', 'int32', 'mediumint', 'smallint', 'tinyint' );
@@ -87,6 +90,8 @@ class expTagsUpgradeStepLanguageWidth extends expUpgradeSchemaStep
             return self::effect( self::NOT_APPLICABLE, 'the tables of eztags do not exist' );
         if ( $columns['narrow'] )
             return self::effect( self::MISSING, '32 bit: ' . implode( ', ', self::names( $columns['narrow'] ) ) );
+        if ( $context->engine() === 'duckdb' && self::duckDBRecorded( $context->db() ) !== null )
+            return self::effect( self::MISSING, 'the step was stopped before it had made the indexes of the tables again' );
         if ( $columns['unknown'] )
             return self::effect( self::UNKNOWN, 'cannot read the type of ' . implode( ', ', $columns['unknown'] ) );
         return self::effect( self::PRESENT, 'the language columns of eztags and eztags_keyword hold 64 bits' );
@@ -130,7 +135,7 @@ class expTagsUpgradeStepLanguageWidth extends expUpgradeSchemaStep
      * The statements for one table, with those for what stands in the way of the change:
      *
      * - DuckDB changes no column of a table that has indexes, whichever column they are on. They are dropped and made
-     *   again with the statements its catalogue has of them.
+     *   again with the statements its catalogue has of them (changeDuckDB()).
      * - SQL Server changes no column with a default. The kernel's handler drops and makes the constraint under the name
      *   the kernel gives; one with another name, from an import for example, is dropped here.
      *
@@ -148,11 +153,10 @@ class expTagsUpgradeStepLanguageWidth extends expUpgradeSchemaStep
             return '';
         if ( $context->engine() === 'duckdb' )
         {
-            foreach ( self::duckDBIndexes( $context->db(), $table ) as $name => $create )
-            {
-                $before .= 'DROP INDEX "' . str_replace( '"', '""', $name ) . "\";\n";
-                $after .= $create . ";\n";
-            }
+            $indexes = self::duckDBIndexes( $context->db(), $table );
+            $before = self::duckDBDrop( $indexes );
+            $recorded = (array)self::duckDBRecorded( $context->db() );
+            $after = self::duckDBCreate( $indexes + ( isset( $recorded[$table] ) ? $recorded[$table] : array() ) );
         }
         else if ( $context->engine() === 'sqlserver' )
         {
@@ -185,6 +189,101 @@ class expTagsUpgradeStepLanguageWidth extends expUpgradeSchemaStep
         return $indexes;
     }
 
+    /** @param string[] $indexes name => statement */
+    private static function duckDBDrop( array $indexes )
+    {
+        $sql = '';
+        foreach ( array_keys( $indexes ) as $name )
+            $sql .= 'DROP INDEX "' . str_replace( '"', '""', $name ) . "\";\n";
+        return $sql;
+    }
+
+    /** @param string[] $indexes name => statement */
+    private static function duckDBCreate( array $indexes )
+    {
+        return $indexes ? implode( ";\n", $indexes ) . ";\n" : '';
+    }
+
+    /**
+     * The indexes written down before the first one was dropped.
+     *
+     * @param eZDBInterface $db
+     * @return array[]|null table => name => the statement that makes it; null when nothing was left unfinished
+     */
+    protected static function duckDBRecorded( $db )
+    {
+        if ( !expKernelTableSchema::exists( self::DUCKDB_INDEXES, $db, true ) )
+            return null;
+        $recorded = array();
+        foreach ( self::rows( $db, 'SELECT table_name, index_name, definition FROM ' . self::DUCKDB_INDEXES . ' ORDER BY table_name, index_name' ) as $row )
+            $recorded[$row['table_name']][$row['index_name']] = $row['definition'];
+        return $recorded;
+    }
+
+    /**
+     * DuckDB refuses to change a column in the transaction that dropped its index, so every statement is stored by
+     * itself. The indexes are written down first: after an error they are made again at once, and after a killed process
+     * by the next run, for which detect() reports the step as missing.
+     *
+     * @param expUpgradeContext $context
+     * @param array $narrow table => columns
+     * @throws RuntimeException
+     */
+    private function changeDuckDB( expUpgradeContext $context, array $narrow )
+    {
+        $db = $context->db();
+        if ( $db->transactionCounter() > 0 )
+            throw new RuntimeException( 'DuckDB cannot change these columns inside a transaction' );
+        $recorded = (array)self::duckDBRecorded( $db );
+        $rows = array();
+        $sql = '';
+        foreach ( $narrow as $table => $columns )
+        {
+            $indexes = self::duckDBIndexes( $db, $table );
+            foreach ( $indexes as $name => $definition )
+                if ( !isset( $recorded[$table][$name] ) )
+                    $rows[] = "( '" . implode( "', '", array_map( array( $db, 'escapeString' ), array( $table, $name, $definition ) ) ) . "' )";
+            $sql .= self::duckDBDrop( $indexes ) . self::sql( 'duckdb', $table, $columns );
+        }
+        if ( $rows )
+            expUpgradeCatalog::execute( $db, 'CREATE TABLE IF NOT EXISTS ' . self::DUCKDB_INDEXES
+                . " ( table_name VARCHAR NOT NULL, index_name VARCHAR NOT NULL, definition VARCHAR NOT NULL );\n"
+                . 'INSERT INTO ' . self::DUCKDB_INDEXES . ' VALUES ' . implode( ', ', $rows ) . ";\n" );
+        try
+        {
+            expUpgradeCatalog::execute( $db, $sql );
+        }
+        catch ( Throwable $e )
+        {
+            try
+            {
+                $this->finishDuckDB( $db );
+            }
+            catch ( Throwable $second )
+            {
+                throw new RuntimeException( $e->getMessage() . '; not all indexes could be made again, run the step again: ' . $second->getMessage(), 0, $e );
+            }
+            throw $e;
+        }
+        $this->finishDuckDB( $db );
+    }
+
+    /**
+     * Makes the indexes again that were written down and are not there, then drops the table that holds them.
+     *
+     * @param eZDBInterface $db
+     */
+    private function finishDuckDB( $db )
+    {
+        $recorded = self::duckDBRecorded( $db );
+        if ( $recorded === null )
+            return;
+        foreach ( $recorded as $table => $indexes )
+            if ( expKernelTableSchema::exists( $table, $db, true ) !== false )
+                expUpgradeCatalog::execute( $db, self::duckDBCreate( array_diff_key( $indexes, self::duckDBIndexes( $db, $table ) ) ) );
+        expUpgradeCatalog::execute( $db, 'DROP TABLE ' . self::DUCKDB_INDEXES . ";\n" );
+    }
+
     /**
      * @param eZDBInterface $db
      * @param string $sql
@@ -206,6 +305,9 @@ class expTagsUpgradeStepLanguageWidth extends expUpgradeSchemaStep
         foreach ( $columns['narrow'] as $table => $names )
             $lines[] = 'widen ' . implode( ', ', self::names( array( $table => $names ) ) ) . ': '
                      . preg_replace( '/\s+/', ' ', trim( $this->statements( $context, $table, $names ) ) );
+        if ( !$lines && $context->engine() === 'duckdb' )
+            foreach ( (array)self::duckDBRecorded( $context->db() ) as $table => $indexes )
+                $lines[] = "make the indexes of $table again that are missing: " . implode( ', ', array_keys( array_diff_key( $indexes, self::duckDBIndexes( $context->db(), $table ) ) ) );
         return $lines;
     }
 
@@ -213,9 +315,19 @@ class expTagsUpgradeStepLanguageWidth extends expUpgradeSchemaStep
     {
         $columns = $this->columns( $context );
         $done = array();
+        if ( $context->engine() === 'duckdb' )
+        {
+            if ( $columns['narrow'] )
+                $this->changeDuckDB( $context, $columns['narrow'] );
+            else if ( self::duckDBRecorded( $context->db() ) !== null )
+            {
+                $this->finishDuckDB( $context->db() );
+                $done[] = 'made the indexes again that a stopped run had left out';
+            }
+        }
         foreach ( $columns['narrow'] as $table => $names )
         {
-            $sql = $this->statements( $context, $table, $names );
+            $sql = $context->engine() === 'duckdb' ? '' : $this->statements( $context, $table, $names );
             if ( $sql !== '' )
                 $this->change( $context, $table, $sql );
             $done[] = 'widened ' . implode( ', ', self::names( array( $table => $names ) ) ) . ' to 64 bits';
@@ -243,7 +355,6 @@ class expTagsUpgradeStepLanguageWidth extends expUpgradeSchemaStep
             expUpgradeCatalog::execute( $db, $sql );
             return;
         }
-        $indexes = $context->engine() === 'duckdb' ? self::duckDBIndexes( $db, $table ) : array();
         $db->begin();
         try
         {
@@ -255,10 +366,6 @@ class expTagsUpgradeStepLanguageWidth extends expUpgradeSchemaStep
         {
             if ( $db->transactionCounter() > 0 )
                 $db->rollback();
-            // [DatabaseSettings] Transactions=disabled: there was nothing to roll back
-            if ( $indexes )
-                foreach ( array_diff_key( $indexes, self::duckDBIndexes( $db, $table ) ) as $create )
-                    expUpgradeCatalog::execute( $db, $create . ";\n" );
             throw $e;
         }
     }

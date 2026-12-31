@@ -4,7 +4,8 @@
 
 * Fixed: The upgrade step for the language columns runs on DuckDB. DuckDB changes no column of a table with indexes, so
   the step of 2.4.39 stopped with "Cannot alter entry" and a new installation ended with a failed migration. The step
-  now drops the indexes of the table, widens the columns and makes the same indexes again, in one transaction.
+  now drops the indexes of the table, widens the columns and makes the same indexes again. It writes them down first,
+  so an error or a killed process loses none: the next run makes them again.
 * Fixed: On SQL Server and MonetDB the step runs in a transaction too, so an error leaves the table as it was. On SQL
   Server a default constraint with a name of its own is no obstacle any more.
 
