@@ -1,9 +1,10 @@
 name: Language columns
 
-# The update of the language columns to 64 bits on MySQL and PostgreSQL. Only when a schema or an update file changes.
+# The update of the language columns to 64 bits: the update files on MySQL and PostgreSQL, and the upgrade step on the
+# databases the kernel supports. Only when a schema, an update file or the step changes.
 on:
   pull_request:
-    paths: ['sql/**', 'update/database/**', 'tests/database/**', '.github/workflows/language-columns.yml']
+    paths: ['sql/**', 'update/database/**', 'tests/database/**', 'share/db_schema.dba', 'classes/upgrade/**', '.github/workflows/language-columns.yml']
   workflow_dispatch:
 
 permissions:
@@ -37,3 +38,252 @@ jobs:
         env:
           PGHOST: 127.0.0.1
           PGUSER: postgres
+
+  step:
+    name: Upgrade step on ${{ matrix.name }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: DuckDB 2.0.1, engine: duckdb, version: 2.0.1, extensions: ffi }
+          - { name: DuckDB 1.5.6, engine: duckdb, version: 1.5.6, extensions: ffi }
+          - { name: SQL Server 2022, engine: sqlserver, image: 'mcr.microsoft.com/mssql/server:2022-latest', options: -p 1433:1433 -e ACCEPT_EULA=Y -e MSSQL_PID=Developer -e MSSQL_SA_PASSWORD=Ci-Tags-2026, extensions: 'sqlsrv, pdo_sqlsrv' }
+          - { name: Firebird 5, engine: firebird, image: 'firebirdsql/firebird:5', options: -p 3050:3050 -e FIREBIRD_ROOT_PASSWORD=Ci-Tags-2026 -e FIREBIRD_DATABASE=exp_test.fdb -e FIREBIRD_DATABASE_PAGE_SIZE=16384 -e FIREBIRD_DATABASE_DEFAULT_CHARSET=UTF8, extensions: pdo_firebird }
+          - { name: Firebird 4, engine: firebird, image: 'firebirdsql/firebird:4', options: -p 3050:3050 -e FIREBIRD_ROOT_PASSWORD=Ci-Tags-2026 -e FIREBIRD_DATABASE=exp_test.fdb -e FIREBIRD_DATABASE_PAGE_SIZE=16384 -e FIREBIRD_DATABASE_DEFAULT_CHARSET=UTF8, extensions: pdo_firebird }
+          - { name: MonetDB, engine: monetdb, image: 'monetdb/monetdb:Dec2025-SP5', options: -p 50000:50000 -e MDB_DB_ADMIN_PASS=monetdb -e MDB_CREATE_DBS=exp }
+          - { name: ClickHouse 25.8, engine: clickhouse, image: 'clickhouse/clickhouse-server:25.8', options: -p 8123:8123 -e CLICKHOUSE_USER=exp -e CLICKHOUSE_PASSWORD=exp -e CLICKHOUSE_DB=exp }
+          - { name: MySQL 8.4, engine: mysql, image: 'mysql:8.4', options: -p 3306:3306 -e MYSQL_ROOT_PASSWORD=Ci-Tags-2026 -e MYSQL_DATABASE=eztags_step, extensions: mysqli }
+          - { name: MariaDB 11.4, engine: mysql, image: 'mariadb:11.4', options: -p 3306:3306 -e MARIADB_ROOT_PASSWORD=Ci-Tags-2026 -e MARIADB_DATABASE=eztags_step, extensions: mysqli }
+          - { name: PostgreSQL 18, engine: postgresql, image: 'postgres:18', options: -p 5432:5432 -e POSTGRES_PASSWORD=Ci-Tags-2026 -e POSTGRES_DB=eztags_step, extensions: pgsql }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          repository: se7enxweb/exponential
+          ref: main
+          path: kernel
+      - name: Start the server
+        if: matrix.image
+        run: docker run -d --name server ${{ matrix.options }} ${{ matrix.image }}
+      - name: Download DuckDB
+        if: matrix.engine == 'duckdb'
+        run: |
+          mkdir -p "$RUNNER_TEMP/duckdb" && cd "$RUNNER_TEMP/duckdb"
+          base="https://github.com/duckdb/duckdb/releases/download/v${{ matrix.version }}"
+          # 2.0 publishes duckdb-shared-libs-linux-amd64.tar.gz, 1.x libduckdb-linux-amd64.zip
+          if curl -fsSL --retry 3 -o lib.tgz "$base/duckdb-shared-libs-linux-amd64.tar.gz"; then
+            tar xzf lib.tgz
+          else
+            curl -fsSL --retry 3 -o lib.zip "$base/libduckdb-linux-amd64.zip" && unzip -oq lib.zip
+          fi
+          echo "EXP_TEST_DUCKDB_LIBRARY=$RUNNER_TEMP/duckdb/libduckdb.so" >> "$GITHUB_ENV"
+      - name: Install Microsoft ODBC Driver 18
+        if: matrix.engine == 'sqlserver'
+        run: |
+          if ! ls /opt/microsoft/msodbcsql18/lib64/libmsodbcsql-18.*.so.* >/dev/null 2>&1; then
+            curl -fsSL --retry 3 -o "$RUNNER_TEMP/packages-microsoft-prod.deb" \
+              "https://packages.microsoft.com/config/ubuntu/$(lsb_release -rs)/packages-microsoft-prod.deb"
+            sudo dpkg -i "$RUNNER_TEMP/packages-microsoft-prod.deb"
+            sudo apt-get -o Acquire::Retries=3 update
+            sudo ACCEPT_EULA=Y apt-get -o Acquire::Retries=3 install -y msodbcsql18 unixodbc-dev
+          fi
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.5'
+          extensions: mbstring, dom, posix, ${{ matrix.extensions }}
+          ini-values: ffi.enable=true
+          tools: composer
+          coverage: none
+      - name: The package the kernel's file handling needs
+        run: composer require --no-interaction --no-progress --working-dir="$(mkdir -p packages && cd packages && pwd)" se7enxweb/expcomponents-base
+      - name: Test
+        env:
+          EXPONENTIAL_KERNEL: ${{ github.workspace }}/kernel
+          EXPONENTIAL_VENDOR: ${{ github.workspace }}/packages/vendor
+          EXP_TEST_SQLSERVER_HOST: 127.0.0.1
+          EXP_TEST_SQLSERVER_PASSWORD: Ci-Tags-2026
+          EXP_TEST_SQLSERVER_LAYER: sqlsrv
+          EXP_TEST_FIREBIRD_HOST: 127.0.0.1
+          EXP_TEST_FIREBIRD_PASSWORD: Ci-Tags-2026
+          EXP_TEST_MONETDB_HOST: 127.0.0.1
+          EXP_TEST_MONETDB_PASSWORD: monetdb
+          EXP_TEST_MONETDB_DATABASE: exp
+          EXP_TEST_CLICKHOUSE_HOST: 127.0.0.1
+          EXP_TEST_CLICKHOUSE_USER: exp
+          EXP_TEST_CLICKHOUSE_PASSWORD: exp
+          EXP_TEST_CLICKHOUSE_DATABASE: exp
+        run: |
+          # "connect" only opens a connection: the server needs a moment to start
+          for i in $(seq 60); do
+            php tests/database/language_width_step.php ${{ matrix.engine }} connect > connect.txt 2>&1 && break
+            [ "$i" -lt 60 ] || { cat connect.txt; docker logs --tail 40 server; exit 1; }
+            sleep 3
+          done
+          php tests/database/language_width_step.php ${{ matrix.engine }} | tee result.txt
+          grep -qxF 'ALL PASSED: ${{ matrix.engine }}' result.txt
+
+  # The containers and drivers as in the kernel's own job for these two
+  step-db2:
+    name: Upgrade step on Db2 and Informix
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env:
+      DB2_LOCAL: icr.io/db2_community/db2:12.1.6.0@sha256:394fc08a7cf6be388e1740a26983fc01325a61718f85f307b14074d2d4ebb938
+      IFX_LOCAL: icr.io/informix/informix-developer-database:15.0.1.0.3@sha256:8202d69ba5674df4b13140d5121dd11b7b26b28dc60119b7e8f87e533e538ba1
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          repository: se7enxweb/exponential
+          ref: main
+          path: kernel
+      - name: Pull the images
+        run: |
+          for image in "$DB2_LOCAL" "$IFX_LOCAL"; do
+            for attempt in 1 2 3; do
+              docker pull --quiet "$image" && break
+              [ "$attempt" -lt 3 ] || exit 1
+              sleep $((attempt * 30))
+            done
+          done
+      - name: Start Db2 and Informix
+        run: |
+          docker run -d --name db2 --privileged -p 50000:50000 -e LICENSE=accept -e DB2INSTANCE=db2inst1 \
+            -e DB2INST1_PASSWORD=Ci-Db2-2026 -e SAMPLEDB=false -e ARCHIVE_LOGS=false -e AUTOCONFIG=false \
+            -e PERSISTENT_HOME=false "$DB2_LOCAL"
+          # Informix's entrypoint gives up ("Informix is offline") when the sysadmin database takes more than 60 s
+          # to appear, which it does on a runner busy starting Db2 too: its wait is raised to 600 s before the start
+          docker create --name ifx --privileged -p 9089:9089 -e LICENSE=accept \
+            "$IFX_LOCAL" >/dev/null
+          docker cp ifx:/opt/ibm/scripts/informix_init.sh informix_init.sh
+          sed -i -E 's/-lt 60 \]/-lt 600 ]/; s/-gt 60 \]/-ge 600 ]/' informix_init.sh
+          grep -q -- '-lt 600 ]' informix_init.sh || echo "::warning::Informix's sysadmin wait was not found, left as it is"
+          docker cp informix_init.sh ifx:/opt/ibm/scripts/informix_init.sh
+          rm -f informix_init.sh
+          # The entrypoint writes onconfig and sqlhosts through sudo. On the runner's kernel sudo's PAM account
+          # check fails ("PAM account management error"), every edit is lost and oninit stops at "Bad DBSERVERNAME":
+          # the account phase of sudo is allowed outright, as it is a throwaway container
+          if docker cp ifx:/etc/pam.d/sudo pam-sudo; then
+            grep -q pam_permit pam-sudo || sed -i '0,/^account/s//account    sufficient   pam_permit.so\naccount/' pam-sudo
+            docker cp pam-sudo ifx:/etc/pam.d/sudo
+            rm -f pam-sudo
+          fi
+          docker start ifx >/dev/null
+      - name: Install the IBM Db2 CLI driver
+        run: |
+          home=/opt/ibm
+          archive=linuxx64_odbc_cli.tar.gz
+          tmp="$RUNNER_TEMP/$archive"
+          got=
+          for url in "https://public.dhe.ibm.com/ibmdl/export/pub/software/data/db2/drivers/odbc_cli/$archive" \
+                     "https://github.com/ibmdb/db2drivers/raw/main/clidriver/$archive"; do
+            if curl -fsSL --retry 3 --retry-connrefused --retry-delay 15 --connect-timeout 20 --max-time 300 \
+                 -o "$tmp" "$url" && gzip -t "$tmp"; then
+              got=$url
+              break
+            fi
+            echo "::warning::the IBM Db2 CLI driver did not download from $url"
+          done
+          [ -n "$got" ] || { echo "::error::the IBM Db2 CLI driver could not be downloaded"; exit 1; }
+          echo "IBM Db2 CLI driver from $got"
+          sudo mkdir -p "$home"
+          sudo tar -xzf "$tmp" -C "$home"
+          rm -f "$tmp"
+          [ -f "$home/clidriver/include/sqlcli1.h" ] || { echo "::error::the IBM Db2 CLI driver has no include/sqlcli1.h"; exit 1; }
+          # what setup-php does after its own download, and skips when the driver is already in place
+          echo "$home/clidriver/lib" | sudo tee /etc/ld.so.conf.d/ibm_db2.conf >/dev/null
+          sudo ldconfig
+          if ! ldconfig -p | grep -q 'libxml2\.so\.2 '; then
+            libxml2=$(ldconfig -p | awk '$1 == "libxml2.so.16" {print $NF; exit}')
+            if [ -n "$libxml2" ]; then sudo ln -sfn "$libxml2" "$(dirname "$libxml2")/libxml2.so.2"; fi
+          fi
+          ls "$home/clidriver"
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.5'
+          extensions: mbstring, dom, posix, pdo, pdo_ibm, ibm_db2, :odbc, :pdo_odbc, :sqlsrv, :pdo_sqlsrv
+          tools: composer
+          coverage: none
+      - name: Unload the ODBC extensions
+        run: |
+          ini="$(php-config --ini-path 2>/dev/null)/php.ini"
+          dir=$(php -n -r 'echo PHP_CONFIG_FILE_SCAN_DIR;')
+          for f in $ini "$dir"/*.ini /etc/php/8.5/*/conf.d/*.ini /etc/php/8.5/*/php.ini; do
+            [ -f "$f" ] || continue
+            if grep -qiE '^[[:space:]]*(zend_)?extension[[:space:]]*=[[:space:]]*"?[^";]*(pdo_)?(sqlsrv|odbc)' "$f"; then
+              echo "unloading in $f"
+              sudo sed -i -E 's/^([[:space:]]*(zend_)?extension[[:space:]]*=[[:space:]]*"?[^";]*(pdo_)?(sqlsrv|odbc))/;\1/I' "$f"
+            fi
+          done
+          php -m
+      - name: The package the kernel's file handling needs
+        run: composer require --no-interaction --no-progress --working-dir="$(mkdir -p packages && cd packages && pwd)" se7enxweb/expcomponents-base
+      - name: Make the databases
+        run: |
+          for i in $(seq 1 120); do docker logs db2 2>&1 | grep -q "Setup has completed" && break; sleep 10; done
+          docker logs db2 2>&1 | grep -q "Setup has completed" || { docker logs --tail 60 db2; echo "::error::Db2 did not start"; exit 1; }
+          # The log as db2-database-driver.md asks for (64 MB files, 5 primary, up to 40 secondary): with Db2's default
+          # log the site install stopped now and then with SQL0964C "The transaction log for the database is full" at
+          # about 90 of 291 content objects, its active log held by the buffer pool's dirty pages (ADM1822W), not by
+          # one long transaction. The settings take effect on the database's first activation.
+          for db in EXPLIVE; do
+            docker exec db2 su - db2inst1 -c "db2 create database $db using codeset UTF-8 territory US pagesize 32768 && db2 update db cfg for $db using LOGFILSIZ 16384 LOGPRIMARY 5 LOGSECOND 40 && db2 terminate"
+          done
+          # Informix's entrypoint initialises the server on every start and stops it again ("Informix is offline -
+          # Exit") when the sysadmin database takes more than 60 s, which happens on a busy runner: wait for the end of
+          # its start-up ("Type exit to quit"), and restart the container when it gave up
+          ifx_ready() {
+            for i in $(seq 1 90); do
+              [ "$(docker inspect -f '{{.State.Running}}' ifx)" = true ] || return 1
+              docker logs --since "$1" ifx 2>&1 | grep -q "Informix is offline" && return 1
+              docker logs --since "$1" ifx 2>&1 | grep -q "Type exit to quit" \
+                && docker exec ifx bash -lc 'onstat -' 2>/dev/null | grep -q "On-Line" && return 0
+              sleep 5
+            done
+            return 1
+          }
+          # what the server itself says, and the runner's disk, memory and shared memory limits
+          ifx_diag() {
+            echo "::group::Informix diagnostics"
+            docker exec ifx bash -lc 'tail -n 80 $INFORMIX_DATA_DIR/logs/online.log; onstat -' || true
+            # online.log stays empty when oninit ends at once: the set-up the entrypoint wrote, and whether sudo works
+            docker exec ifx bash -lc 'grep -E "^(DBSERVERNAME|DBSERVERALIASES)" $INFORMIXDIR/etc/$ONCONFIG; cat $INFORMIXSQLHOSTS; sudo -n true && echo "sudo works"; tail -n 20 "$INIT_LOG"' || true
+            df -h / /var/lib/docker || true; free -m || true; ipcs -l || true
+            docker stats --no-stream || true
+            echo "::endgroup::"
+          }
+          ifx_up() {
+            since=$1
+            for attempt in 1 2; do
+              ifx_ready "$since" && return 0
+              echo "::warning::Informix did not come up (attempt $attempt), starting it again"
+              ifx_diag
+              since=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+              docker restart ifx >/dev/null
+            done
+            ifx_ready "$since" && return 0
+            ifx_diag; docker logs --tail 60 ifx; return 1
+          }
+          ifx_up 1970-01-01T00:00:00Z
+          docker exec ifx bash -lc 'for f in /opt/ibm/config/onconfig $INFORMIXDIR/etc/$ONCONFIG; do [ -f "$f" ] || continue; sed -i "s/^PHYSBUFF .*/PHYSBUFF 512/; s/^LOGBUFF .*/LOGBUFF 256/" "$f"; grep -q "size=16k" "$f" || echo "BUFFERPOOL size=16k,buffers=6000,lrus=8,lru_min_dirty=50,lru_max_dirty=60" >> "$f"; done'
+          since=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+          docker restart ifx >/dev/null
+          ifx_up "$since"
+          # a dbspace of 16 KB pages for the kernel's indexes of text, an sbspace (the default one) for its CLOBs
+          docker exec ifx bash -lc 'D=$INFORMIX_DATA_DIR/spaces; touch $D/dbs16k.000 $D/sbs1.000 && chmod 660 $D/dbs16k.000 $D/sbs1.000 && onspaces -c -d dbs16k -k 16 -p $D/dbs16k.000 -o 0 -s 2000000 && onspaces -c -S sbs1 -p $D/sbs1.000 -o 0 -s 500000 -Df LOGGING=ON && onmode -wf SBSPACENAME=sbs1 && ontape -s -L 0 -t /dev/null </dev/null >/dev/null 2>&1; export DB_LOCALE=en_us.utf8 CLIENT_LOCALE=en_us.utf8; printf "CREATE DATABASE explive IN dbs16k WITH LOG;\n" > /tmp/db.sql && dbaccess sysmaster /tmp/db.sql'
+          php -r 'new PDO("ibm:DATABASE=EXPLIVE;HOSTNAME=127.0.0.1;PORT=50000;PROTOCOL=TCPIP;", "db2inst1", "Ci-Db2-2026"); db2_connect("DATABASE=explive;HOSTNAME=127.0.0.1;PORT=9089;PROTOCOL=TCPIP;UID=informix;PWD=in4mix;", "", "") or exit(1); echo "both answer\n";'
+      - name: Test
+        env:
+          EXPONENTIAL_KERNEL: ${{ github.workspace }}/kernel
+          EXPONENTIAL_VENDOR: ${{ github.workspace }}/packages/vendor
+          EXP_TEST_DB2_HOST: 127.0.0.1
+          EXP_TEST_DB2_PASSWORD: Ci-Db2-2026
+          EXP_TEST_DB2_DATABASE: EXPLIVE
+          EXP_TEST_INFORMIX_HOST: 127.0.0.1
+          EXP_TEST_INFORMIX_PASSWORD: in4mix
+          EXP_TEST_INFORMIX_DATABASE: explive
+        run: |
+          for engine in db2 informix; do php tests/database/language_width_step.php $engine | tee -a result.txt || true; done
+          grep -qxF 'ALL PASSED: db2' result.txt && grep -qxF 'ALL PASSED: informix' result.txt

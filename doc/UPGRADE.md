@@ -1,5 +1,12 @@
 # eZ Tags extension upgrade instructions
 
+## Upgrade to 2.4.40
+
+Nothing to do, unless 2.4.39 left a failed migration on DuckDB ("Cannot alter entry"). It changed nothing there. Run it
+again with this version:
+
+    ./console exp:migration:resume --apply
+
 ## Upgrade to 2.4.39
 
 The language columns of the tag tables change from 32 to 64 bits, so tags work with all 62 content languages and not

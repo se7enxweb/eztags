@@ -73,11 +73,20 @@ if ( !class_exists( 'expUpgradeSchemaStep' ) )
         function engine() { return $this->engine; }
         function db() { return $this->db; }
     }
-    class lwDatabase { public $tables = array(); public $ran = array(); public $deaf = false; }
+    class lwDatabase
+    {
+        public $tables = array(); public $ran = array(); public $deaf = false; public $open = 0;
+        function begin() { $this->open++; }
+        function commit() { $this->open--; return true; }
+        function rollback() { $this->open = 0; }
+        function transactionCounter() { return $this->open; }
+        function errorMessage() { return ""; }
+    }
     class expKernelTableSchema
     {
         static function exists( $table, $db, $fresh ) { return isset( $db->tables[$table] ); }
         static function reset() {}
+        static function tryArrayQuery( $db, $sql ) { return array(); }
     }
     class expDataTableDescriber
     {

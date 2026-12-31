@@ -1,5 +1,13 @@
 # eZ Tags extension changelog
 
+## 2.4.40 (2026-12-31)
+
+* Fixed: The upgrade step for the language columns runs on DuckDB. DuckDB changes no column of a table with indexes, so
+  the step of 2.4.39 stopped with "Cannot alter entry" and a new installation ended with a failed migration. The step
+  now drops the indexes of the table, widens the columns and makes the same indexes again, in one transaction.
+* Fixed: On SQL Server and MonetDB the step runs in a transaction too, so an error leaves the table as it was. On SQL
+  Server a default constraint with a name of its own is no obstacle any more.
+
 ## 2.4.39 (2026-12-31)
 
 * Added: Tags can be translated into the content languages beyond the 62nd, on a kernel that has them. Such a keyword is

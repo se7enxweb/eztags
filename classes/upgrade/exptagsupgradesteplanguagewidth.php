@@ -30,6 +30,9 @@ class expTagsUpgradeStepLanguageWidth extends expUpgradeSchemaStep
     /** Every integer of these holds 64 bits or more */
     const WIDE_ENGINES = array( 'sqlite', 'oracle', 'mongodb', 'couchbase', 'couchdb', 'neo4j', 'neptune', 'arangodb', 'surrealdb' );
 
+    /** These undo changed tables with the transaction, so a step that stops half way leaves everything as it was */
+    const TRANSACTION_ENGINES = array( 'duckdb', 'monetdb', 'sqlserver' );
+
     /** The names the catalogues give to an integer of 32 bits or less */
     const NARROW_TYPES = array( 'int', 'integer', 'int4', 'int32', 'mediumint', 'smallint', 'tinyint' );
 
@@ -123,13 +126,86 @@ class expTagsUpgradeStepLanguageWidth extends expUpgradeSchemaStep
         return implode( '', $parts );
     }
 
+    /**
+     * The statements for one table, with those for what stands in the way of the change:
+     *
+     * - DuckDB changes no column of a table that has indexes, whichever column they are on. They are dropped and made
+     *   again with the statements its catalogue has of them.
+     * - SQL Server changes no column with a default. The kernel's handler drops and makes the constraint under the name
+     *   the kernel gives; one with another name, from an import for example, is dropped here.
+     *
+     * @param expUpgradeContext $context
+     * @param string $table
+     * @param string[] $columns
+     * @return string statements, each ending in ";\n"
+     */
+    protected function statements( expUpgradeContext $context, $table, array $columns )
+    {
+        $sql = self::sql( $context->engine(), $table, $columns );
+        $before = '';
+        $after = '';
+        if ( $sql === '' )
+            return '';
+        if ( $context->engine() === 'duckdb' )
+        {
+            foreach ( self::duckDBIndexes( $context->db(), $table ) as $name => $create )
+            {
+                $before .= 'DROP INDEX "' . str_replace( '"', '""', $name ) . "\";\n";
+                $after .= $create . ";\n";
+            }
+        }
+        else if ( $context->engine() === 'sqlserver' )
+        {
+            foreach ( self::rows( $context->db(), "SELECT d.name AS name FROM sys.default_constraints d
+                JOIN sys.columns c ON c.object_id = d.parent_object_id AND c.column_id = d.parent_column_id
+                WHERE d.parent_object_id = OBJECT_ID( '$table' ) AND c.name IN ( '" . implode( "', '", $columns ) . "' )" ) as $row )
+                $before .= "ALTER TABLE $table DROP CONSTRAINT [" . str_replace( ']', ']]', $row['name'] ) . "];\n";
+        }
+        return $before . $sql . $after;
+    }
+
+    /**
+     * The indexes of a table in DuckDB. A primary key is part of the table and not among them.
+     *
+     * @param eZDBInterface $db
+     * @param string $table
+     * @return string[] name => the statement that makes it, without ";"
+     */
+    protected static function duckDBIndexes( $db, $table )
+    {
+        $indexes = array();
+        foreach ( self::rows( $db, "SELECT index_name AS name, sql AS definition FROM duckdb_indexes()
+            WHERE database_name = current_database() AND schema_name = current_schema() AND table_name = '$table' ORDER BY index_name" ) as $row )
+        {
+            $definition = rtrim( (string)$row['definition'], "; \r\n" );
+            if ( $definition === '' )
+                throw new RuntimeException( "DuckDB does not tell how the index $row[name] of $table was made" );
+            $indexes[(string)$row['name']] = $definition;
+        }
+        return $indexes;
+    }
+
+    /**
+     * @param eZDBInterface $db
+     * @param string $sql
+     * @return array[]
+     * @throws RuntimeException when the catalogue cannot be read: without the answer nothing may be changed
+     */
+    private static function rows( $db, $sql )
+    {
+        $rows = expKernelTableSchema::tryArrayQuery( $db, $sql );
+        if ( $rows === null )
+            throw new RuntimeException( 'cannot read the catalogue of the database' );
+        return $rows;
+    }
+
     public function plan( expUpgradeContext $context )
     {
         $lines = array();
         $columns = $this->columns( $context );
         foreach ( $columns['narrow'] as $table => $names )
             $lines[] = 'widen ' . implode( ', ', self::names( array( $table => $names ) ) ) . ': '
-                     . preg_replace( '/\s+/', ' ', trim( self::sql( $context->engine(), $table, $names ) ) );
+                     . preg_replace( '/\s+/', ' ', trim( $this->statements( $context, $table, $names ) ) );
         return $lines;
     }
 
@@ -139,9 +215,9 @@ class expTagsUpgradeStepLanguageWidth extends expUpgradeSchemaStep
         $done = array();
         foreach ( $columns['narrow'] as $table => $names )
         {
-            $sql = self::sql( $context->engine(), $table, $names );
+            $sql = $this->statements( $context, $table, $names );
             if ( $sql !== '' )
-                expUpgradeCatalog::execute( $context->db(), $sql );
+                $this->change( $context, $table, $sql );
             $done[] = 'widened ' . implode( ', ', self::names( array( $table => $names ) ) ) . ' to 64 bits';
         }
         expKernelTableSchema::reset();
@@ -149,6 +225,42 @@ class expTagsUpgradeStepLanguageWidth extends expUpgradeSchemaStep
         if ( $left['narrow'] )
             throw new RuntimeException( $context->engine() . ' did not change the type of ' . implode( ', ', self::names( $left['narrow'] ) ) );
         return $done;
+    }
+
+    /**
+     * Runs the statements of one table, in a transaction where the database undoes changed tables with it.
+     *
+     * @param expUpgradeContext $context
+     * @param string $table
+     * @param string $sql
+     * @throws Exception
+     */
+    private function change( expUpgradeContext $context, $table, $sql )
+    {
+        $db = $context->db();
+        if ( !in_array( $context->engine(), self::TRANSACTION_ENGINES, true ) )
+        {
+            expUpgradeCatalog::execute( $db, $sql );
+            return;
+        }
+        $indexes = $context->engine() === 'duckdb' ? self::duckDBIndexes( $db, $table ) : array();
+        $db->begin();
+        try
+        {
+            expUpgradeCatalog::execute( $db, $sql );
+            if ( $db->commit() === false )
+                throw new RuntimeException( "the change of $table was not stored: " . $db->errorMessage() );
+        }
+        catch ( Throwable $e )
+        {
+            if ( $db->transactionCounter() > 0 )
+                $db->rollback();
+            // [DatabaseSettings] Transactions=disabled: there was nothing to roll back
+            if ( $indexes )
+                foreach ( array_diff_key( $indexes, self::duckDBIndexes( $db, $table ) ) as $create )
+                    expUpgradeCatalog::execute( $db, $create . ";\n" );
+            throw $e;
+        }
     }
 
     /**
